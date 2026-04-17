@@ -1,0 +1,271 @@
+import { CommonModule } from '@angular/common';
+import { ChangeDetectorRef, Component, Inject, Optional } from '@angular/core';
+import {
+  FormControl,
+  FormGroup,
+  FormsModule,
+  ReactiveFormsModule,
+  Validators,
+} from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { InputText } from '../../components/cards/input-text/input-text';
+import { FileUpload } from '../../components/cards/file-upload/file-upload';
+import { CheckBox } from '../../components/cards/check-box/check-box';
+import { RadioButton } from '../../components/cards/radio-button/radio-button';
+import { SelectCard } from '../../components/cards/select-card/select-card';
+import { Textarea } from '../../components/cards/textarea/textarea';
+import { MAT_DIALOG_DATA } from '@angular/material/dialog';
+import { FormService } from '../../services/form-service';
+import { MatIconModule } from '@angular/material/icon';
+import { Form } from '../../interfaces/form-schema';
+import { fileSizeValidator, fileTypeValidator } from '../../validators/file.validators';
+import { ToastrService } from 'ngx-toastr';
+import { FormSettingsSchema } from '../../interfaces/form-settings-schema';
+import { ThemeService } from '../../services/theme-service';
+import { AuthService } from '../../services/auth-service';
+import { Loader } from '../../components/loader/loader';
+
+@Component({
+  selector: 'app-form-submission',
+  imports: [
+    CommonModule,
+    InputText,
+    FileUpload,
+    CheckBox,
+    RadioButton,
+    SelectCard,
+    Textarea,
+    FormsModule,
+    ReactiveFormsModule,
+    MatIconModule,
+    RouterLink,
+    Loader
+  ],
+  templateUrl: './form-submission.html',
+  styleUrl: './form-submission.css',
+})
+export class FormSubmission {
+  formGroup: FormGroup = new FormGroup({});
+  formStructure: any;
+  isReadOnly: boolean = false;
+  isSubmitting: boolean = false;
+  isSubmitted: boolean = false;
+  closeMessage: string = '';
+  isClosed: boolean = false;
+  responseCount: any;
+  isFormReady: boolean = false;
+
+  constructor(
+    private route: ActivatedRoute,
+    private formService: FormService,
+    private themeService: ThemeService,
+    private cd: ChangeDetectorRef,
+    @Optional() @Inject(MAT_DIALOG_DATA) public dialogData: any,
+    private toastr: ToastrService,
+    private authService: AuthService,
+    private router: Router,
+  ) { }
+
+  ngOnInit() {
+    //Preview Mode
+    if (this.dialogData) {
+      this.formStructure = this.dialogData;
+      this.isReadOnly = this.dialogData.isReadOnly;
+      this.buildReactiveForm();
+    }
+    //Response Mode
+    else {
+      const formId = this.route.snapshot.paramMap.get('id');
+      if (formId) {
+        this.formService.getResponseFormById(formId).subscribe({
+          next: (form: Form) => {
+            this.formStructure = form;
+            // if (localStorage.getItem('prevTheme') === null) {
+            //   localStorage.setItem('prevTheme', localStorage.getItem('theme') || 'theme-pink');
+            // }
+            // this.themeService.setTheme(form.theme);
+            // this.themeService.loadTheme();
+            this.isReadOnly = false;
+            this.formService.getFormResponseById(formId).subscribe((res: any) => {
+              this.responseCount = res.length;
+              if (this.checkAvailability(form)) {
+                this.handleTheme(form);
+                this.buildReactiveForm();
+                this.isFormReady = true;
+                this.loadDraft(formId);
+                this.setupDraftTimer(formId);
+              } else {
+                this.isClosed = true;
+                this.isFormReady = true;
+              }
+               this.cd.detectChanges();
+            });
+          },
+          error: (err) => {
+            //console.error('Could not fetch form:', err);
+            this.toastr.error('Error: Form not found on server.');
+          },
+        });
+      }
+    }
+  }
+
+  checkAvailability(form: any): boolean {
+    const settings = form.settings;
+    if (!settings) return true;
+
+    const now = new Date();
+    const deadline = settings.deadline ? new Date(form.settings.deadline) : null;
+
+    if (deadline && now > deadline) {
+      this.closeMessage = settings.closeMessage || "This form is closed";
+      return false;
+    }
+
+    if (settings.maxResponses && Number(this.responseCount) >= Number(settings.maxResponses)) {
+      this.closeMessage = "This form has reached the maximum number of allowed responses.";
+      return false;
+    }
+
+    if (settings.isPrivate && !this.authService.isLoggedIn()) {
+      this.closeMessage = "This is a private form. Please log in to view and submit.";
+      return false;
+    }
+
+    return true;
+  }
+
+  handleTheme(form: Form) {
+    if (localStorage.getItem('prevTheme') === null) {
+      localStorage.setItem('prevTheme', localStorage.getItem('theme') || 'theme-pink');
+    }
+    this.themeService.setTheme(form.theme);
+    this.themeService.loadTheme();
+  }
+
+  getFieldStyle(config: any) {
+    return {
+      'color': config?.color || '#000000',
+      'font-size': config?.fontSize || '12px',
+      'font-weight': config?.bold ? 'bold' : 'normal',
+      'font-style': config?.italic ? 'italic' : 'normal',
+      'text-decoration': config?.underline ? 'underline' : 'none',
+    };
+  }
+
+  getControl(field: any): FormControl {
+    const controlId = String(field.id || field.fieldOrder);
+    const control = this.formGroup.get(controlId);
+    if (!control) {
+      throw new Error(`Control with id ${controlId} not found in FormGroup`);
+    }
+    return control as FormControl;
+  }
+
+  buildReactiveForm() {
+    const controls: any = {};
+    if (!this.formStructure || !this.formStructure.sections) return;
+
+    this.formStructure.sections.forEach((section: any) => {
+      section.fields.forEach((field: any) => {
+        const controlKey = String(field.id || field.fieldOrder);
+        const config = field.fieldConfig || {};
+        const validators = [];
+        if (config.validations?.required) validators.push(Validators.required);
+        if (config.validations?.email) validators.push(Validators.email);
+        if (config.validations?.minLength)
+          validators.push(Validators.minLength(config.validations.minLength));
+        if (config.validations?.maxLength)
+          validators.push(Validators.maxLength(config.validations.maxLength));
+        if (config.validations?.min) validators.push(Validators.min(config.validations.min));
+        if (config.validations?.max) validators.push(Validators.max(config.validations.max));
+        if (field.fieldType === 'FILE') {
+          if (config.validations?.maxSize) {
+            validators.push(fileSizeValidator(config.validations.maxSize));
+          }
+          if (config.validations?.fileType) {
+            const types = config.validations.fileType
+              .split(',')
+              .map((t: string) => t.trim().toLowerCase());
+            validators.push(fileTypeValidator(types));
+          }
+        }
+        const initialValue = field.fieldType === 'FILE' ? null : '';
+        controls[controlKey] = new FormControl(initialValue, validators);
+      });
+    });
+
+    this.formGroup = new FormGroup(controls);
+    this.cd.detectChanges();
+  }
+
+  setupDraftTimer(formId: string) {
+    this.formGroup.valueChanges.subscribe(values => {
+      localStorage.setItem(`form_draft_${formId}`, JSON.stringify(values));
+    })
+  }
+
+  loadDraft(formId: string) {
+    const savedDraft = localStorage.getItem(`form_draft_${formId}`);
+    if (savedDraft) {
+      const draftValues = JSON.parse(savedDraft);
+      this.formGroup.patchValue(draftValues);
+    }
+  }
+
+  submitResponse() {
+    if (this.isReadOnly) {
+      this.toastr.warning('This is a preview. Data is not saved to the database.');
+      return;
+    }
+
+    if (this.formGroup.valid) {
+      this.isSubmitting = true;
+
+      // const submissionData = {
+      //   submittedBy: this.authService.getCurrentUser()
+      // }
+
+      this.formService.submitResponse(this.formStructure.id, this.formGroup.value).subscribe({
+        next: (res) => {
+          console.log(res);
+          this.toastr.success('Response saved successfully!');
+          this.formGroup.reset();
+          this.isSubmitting = false;
+          this.isSubmitted = true;
+          localStorage.removeItem(`form_draft_${this.formStructure.id}`);
+        },
+        error: (err) => {
+          console.error('Submission failed', err);
+          this.toastr.error('Could not save response. Please try again.');
+          this.isSubmitting = false;
+        },
+      });
+    } else {
+      this.formGroup.markAllAsTouched();
+      this.toastr.error('Please fix the errors before submitting.');
+    }
+  }
+
+  get currentUser(): string | null {
+    return this.authService.getCurrentUser();
+  }
+
+  get isLoggedIn(): boolean {
+  return this.authService.isLoggedIn();
+}
+
+  resetForm() {
+    this.isSubmitted = false;
+    this.isSubmitting = false;
+    this.ngOnInit();
+  }
+
+
+  logoutAndSwitch() {
+    this.authService.logout();
+    this.router.navigate(['/login'], {
+      queryParams: { returnUrl: this.router.url }
+    });
+  }
+}

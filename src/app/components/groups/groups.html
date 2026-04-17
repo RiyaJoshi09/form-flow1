@@ -1,0 +1,184 @@
+<div class="groups-container">
+
+  <!-- Header -->
+  <div class="header">
+    <h1>Manage Groups</h1>
+
+    <button class="btn-primary" (click)="openCreateGroupDialog()">+ New Group</button>
+  </div>
+
+  <!-- Active Groups -->
+  <div class="section">
+    <div class="section-header">
+      <h3>Recent Groups</h3>
+    </div>
+
+    <div class="group-cards">
+
+      <!-- Card 1 (Selected) -->
+      <div class="group-card" (click)="selectGroup(group)" [class.selected]="selectedGroup === group" *ngFor="let group of recentGroups">
+        <div class="group-icon">
+           <!-- Image -->
+          <img 
+            *ngIf="group.imageUrl; else defaultIcon" 
+            [src]="group.imageUrl" 
+            (error)="group.imageUrl = null"
+            alt="group image" />
+
+          <!-- Icon fallback -->
+          <ng-template #defaultIcon>
+            <div class="icon-bg">
+              <mat-icon>groups</mat-icon>
+            </div>
+          </ng-template>
+        </div>
+
+        <h4>{{ group.groupName }}</h4>
+        <p>{{ group.description }}</p>
+
+        <div class="members">
+          👥 Max : {{ group.maxMembers }} members
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Groups List Table -->
+  <div class="table-section" id="allGroups">
+
+    <div class="table-header">
+      <h3>All Groups</h3>
+
+      <input type="text" placeholder="Search groups..." [(ngModel)]="searchText" (input)="onSearch()" />
+    </div>
+
+    <div class="table">
+
+      <div class="table-row header-row">
+        <span>Group Name</span>
+        <span>Max Members</span>
+        <span>Created</span>
+        <span>Actions</span>
+      </div>
+
+      <!-- Group 1 -->
+      <div class="table-row"  *ngFor="let group of paginatedGroups" (click)="selectGroup(group)" [class.selected]="selectedGroup === group" style="cursor: pointer;">
+        <span>{{ group.groupName }}</span>
+        <span>{{ group.maxMembers }}</span>
+        <span>{{ group.createdAt | date:'dd MMM yyyy' }}</span>
+        <span>
+          <button class="icon-btn">
+            <mat-icon>visibility</mat-icon>
+          </button>
+        </span>
+      </div>
+
+    </div>
+
+    <div class="pagination">
+
+      <button (click)="prevPage()" [disabled]="currentPage === 1">
+        &lt;
+      </button>
+
+      <button 
+        *ngFor="let page of [].constructor(totalPages); let i = index"
+        (click)="goToPage(i + 1)"
+        [class.active]="currentPage === i + 1"
+      >
+        {{ i + 1 }}
+      </button>
+
+      <button (click)="nextPage()" [disabled]="currentPage === totalPages">
+        &gt;
+      </button>
+
+    </div>
+
+  </div>
+
+  
+  <!-- Member Management Table -->
+  <div class="table-section" *ngIf="selectedGroup">
+
+    <!-- Header with buttons -->
+    <div class="member-header">
+        <h3>Member Management ({{ selectedGroup?.groupName }})</h3>
+
+
+      <div class="member-actions">
+        <button class="btn-outline">Add Admin</button>
+        <button class="btn-primary" (click)="showAddMemberInput = true">+ Add Member</button>
+      </div>
+    </div>
+
+    <!-- Table -->
+    <div class="table">
+
+      <div *ngIf="showAddMemberInput" class="table-row add-member-row">
+        <span colspan="4">
+          <input 
+            type="text"
+            placeholder="Enter emails (comma separated)"
+            [(ngModel)]="newMemberInput"
+          />
+        </span>
+
+        <span>
+          <button class="btn-primary" (click)="addMembers()">Add</button>
+          <button class="btn-outline" (click)="cancelAddMember()">Cancel</button>
+        </span>
+      </div>
+
+      <div class="table-row header-row">
+        <span>User</span>
+        <span>Role</span>
+        <span>Joined</span>
+        <span>Actions</span>
+      </div>
+
+      <div *ngIf="members.length === 0" class="no-data">
+        No members in this group
+      </div>
+
+      <div class="table-row" *ngFor="let member of members">
+        <span class="user">
+          <mat-icon>person</mat-icon>
+          {{ member.username }}
+        </span>
+
+        <span>
+          <span class="role" [ngClass]="member.role?.toLowerCase()">
+            {{ member.role }}
+          </span>
+        </span>
+
+        <span>
+          {{ member.joinedAt | date:'dd MMM yyyy' }}
+        </span>
+
+        <span>
+          <button class="icon-btn" (click)="removeMember(member)">
+            <mat-icon>delete</mat-icon>
+          </button>
+        </span>
+      </div>
+      
+
+    </div>
+  </div>
+
+</div>
+
+<ng-template #confirmDialog let-data>
+  <div class="dialog-container">
+    <h3>Confirm Action</h3>
+    <p>{{ data.message }}</p>
+
+    <div class="dialog-actions">
+      <button class="btn-outline" (click)="dialogRef.close(false)">Cancel</button>
+      <button class="btn-primary" (click)="dialogRef.close(true)">Delete</button>
+    </div>
+  </div>
+</ng-template>
